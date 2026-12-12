@@ -1,5 +1,4 @@
 from unittest.mock import Mock
-from anyio import sleep
 import pytest
 from ai_sprint_core.classify import IntentClassifier, ClassificationError
 
@@ -14,7 +13,6 @@ def test_valid_response_returns_result():
 
 
 def test_retries_timeouts_then_succeeds():
-    # TODO: side_effect with two TimeoutErrors then VALID; check result and call_count == 3
     llm = Mock(side_effect=[TimeoutError(), TimeoutError(), VALID])
     clf = IntentClassifier(llm=llm, retries=3, sleep=no_sleep)
     result = clf.classify("start quiz")
@@ -33,7 +31,6 @@ def test_all_timeouts_raise_classification_error():
     assert isinstance(exc_info.value.__cause__, TimeoutError)
     
 def test_invalid_json_not_retried():
-    # TODO: return "not json"; expect ClassificationError; call_count == 1
     llm = Mock(return_value="not json")
     clf = IntentClassifier(llm=llm, retries=3, sleep=no_sleep)
 
@@ -50,11 +47,35 @@ def test_out_of_range_confidence_rejected():
     assert llm.call_count == 1
 
 def test_cache_hit_and_caches_not_shared():
-    # TODO: same message twice -> LLM called once;
-    #       a second IntentClassifier must call its own LLM
     llm_a = Mock(return_value=VALID)
     clf_a = IntentClassifier(llm=llm_a, retries=3, sleep=no_sleep)
     result_a1 = clf_a.classify("start quiz")
 
     assert result_a1 == {"intent": "quiz", "confidence": 0.9}
     assert llm_a.call_count == 1
+
+def test_zero_retries_rejected():
+    with pytest.raises(ValueError):
+        IntentClassifier(llm=Mock(), retries=0)
+
+
+def test_non_object_json_rejected():
+    llm = Mock(return_value='"my intent and confidence"')
+    clf = IntentClassifier(llm=llm, sleep=no_sleep)
+    with pytest.raises(ClassificationError):
+        clf.classify("hello")
+
+
+def test_boolean_confidence_rejected():
+    llm = Mock(return_value='{"intent": "quiz", "confidence": true}')
+    clf = IntentClassifier(llm=llm, sleep=no_sleep)
+    with pytest.raises(ClassificationError, match="confidence"):
+        clf.classify("hello")
+
+
+def test_extra_keys_dropped_and_confidence_is_float():
+    llm = Mock(return_value='{"intent": "quiz", "confidence": 1, "reasoning": "x"}')
+    clf = IntentClassifier(llm=llm, sleep=no_sleep)
+    result = clf.classify("hello")
+    assert result == {"intent": "quiz", "confidence": 1.0}
+    assert isinstance(result["confidence"], float)

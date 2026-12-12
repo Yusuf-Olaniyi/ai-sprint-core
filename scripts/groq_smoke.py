@@ -4,7 +4,7 @@ import time
 from dotenv import load_dotenv
 from groq import Groq
 
-load_dotenv()  # reads .env and puts GROQ_API_KEY into the environment
+load_dotenv()  
 
 api_key = os.environ.get("GROQ_API_KEY")
 if not api_key:
@@ -12,7 +12,7 @@ if not api_key:
 
 client = Groq(api_key=api_key)
 
-MODEL = "qwen/qwen3.8-27b" # copy one from the Groq console's Models page
+MODEL = "qwen/qwen3.8-27b" 
 
 start = time.perf_counter()
 resp = client.chat.completions.create(
