@@ -48,11 +48,16 @@ def test_out_of_range_confidence_rejected():
 
 def test_cache_hit_and_caches_not_shared():
     llm_a = Mock(return_value=VALID)
-    clf_a = IntentClassifier(llm=llm_a, retries=3, sleep=no_sleep)
-    result_a1 = clf_a.classify("start quiz")
+    llm_b = Mock(return_value=VALID)
+    clf_a = IntentClassifier(llm=llm_a, sleep=no_sleep)
+    clf_b = IntentClassifier(llm=llm_b, sleep=no_sleep)
 
-    assert result_a1 == {"intent": "quiz", "confidence": 0.9}
-    assert llm_a.call_count == 1
+    clf_a.classify("start quiz")
+    clf_a.classify("start quiz")
+    clf_b.classify("start quiz")
+
+    assert llm_a.call_count == 1   # second call served from cache
+    assert llm_b.call_count == 1   # clf_b has its own cache
 
 def test_zero_retries_rejected():
     with pytest.raises(ValueError):
