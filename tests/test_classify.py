@@ -85,3 +85,13 @@ def test_extra_keys_dropped_and_confidence_is_float():
     result = clf.classify("hello")
     assert result == {"intent": "quiz", "confidence": 1.0}
     assert isinstance(result["confidence"], float)
+
+@pytest.mark.parametrize("message", ["", "   ", "\n\t"])
+def test_empty_message_rejected_without_llm_call(message):
+    llm = Mock(return_value=VALID)
+    clf = IntentClassifier(llm=llm, sleep=no_sleep)
+
+    with pytest.raises(ClassificationError, match="Empty"):
+        clf.classify(message)
+
+    assert llm.call_count == 0

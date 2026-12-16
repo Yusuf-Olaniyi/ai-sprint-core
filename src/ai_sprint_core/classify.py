@@ -1,4 +1,4 @@
-import json
+# import json
 import random
 import time
 from typing import Callable, Literal, TypedDict
@@ -94,6 +94,9 @@ class IntentClassifier:
             raise ValueError("retries must be at least 1")  
 
     def classify(self, message: str) -> ClassificationResult:
+        if not message.strip():
+            raise ClassificationError("Empty message")
+    
         if message in self.cache:
             return self.cache[message]
 

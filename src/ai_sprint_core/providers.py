@@ -21,14 +21,22 @@ class GroqChat:
         self.client = client or groq.Groq(timeout=timeout, max_retries=0)
 
     def __call__(self, prompt: str) -> str:
+        kwargs = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": self.temperature,
+        }
+        # Only send response_format when one is configured; some models reject null
+        if self.response_format is not None:
+            kwargs["response_format"] = self.response_format
+
         try:
-            resp = self.client.chat.completions.create(
-                model=self.model,
-                messages=[{"role": "user", "content": prompt}],
-                temperature=self.temperature,
-                response_format=self.response_format,
-            )
-        except (groq.APIConnectionError, groq.APITimeoutError, groq.RateLimitError, groq.InternalServerError) as e:
+            resp = self.client.chat.completions.create(**kwargs)
+        except (
+            groq.APIConnectionError,   # includes APITimeoutError (a subclass)
+            groq.RateLimitError,
+            groq.InternalServerError,
+        ) as e:
             raise TransientLLMError(f"{type(e).__name__}: {e}") from e
         except groq.APIStatusError as e:
             raise PermanentLLMError(f"HTTP {e.status_code}: {e}") from e

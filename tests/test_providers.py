@@ -50,3 +50,13 @@ def test_empty_response_is_permanent():
     chat = make_chat(return_value=fake_response(""))
     with pytest.raises(PermanentLLMError):
         chat("prompt")
+
+def test_response_format_passed_only_when_set():
+    with_fmt = make_chat(return_value=fake_response("{}"))
+    with_fmt.response_format = {"type": "json_object"}
+    with_fmt("prompt")
+    assert with_fmt.client.chat.completions.create.call_args.kwargs["response_format"] == {"type": "json_object"}
+
+    without = make_chat(return_value=fake_response("{}"))
+    without("prompt")
+    assert "response_format" not in without.client.chat.completions.create.call_args.kwargs
