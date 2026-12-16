@@ -19,6 +19,7 @@ app = FastAPI(title="Pupil message intent classifier")
 
 Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
+#test cache
 class ClassifyRequest(BaseModel):
     message: Message
 
