@@ -2,11 +2,18 @@ import json
 import random
 import time
 from typing import Callable, Literal, TypedDict
+from ai_sprint_core.errors import TransientLLMError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 Intent = Literal["quiz", "question", "greeting", "other"]
-ALLOWED_INTENTS = {"quiz", "question", "greeting", "other"}
+# ALLOWED_INTENTS = {"quiz", "question", "greeting", "other"}
 LLMFn = Callable[[str], str]
 
+
+class Classification(BaseModel):
+    model_config = ConfigDict(strict=True, extra="ignore")
+    intent: Intent                          # your Literal: only the four values allowed
+    confidence: float = Field(ge=0, le=1)   # between 0 and 1 inclusive
 
 class ClassificationResult(TypedDict):
     intent: Intent
@@ -28,29 +35,46 @@ def build_prompt(message: str) -> str:
     return output
     
 
+# def parse_and_validate(raw: str) -> ClassificationResult:
+#     try:
+#         parsed = json.loads(raw)
+#     except json.JSONDecodeError as e:
+#         raise ClassificationError("Failed to parse JSON") from e
+    
+#     if not isinstance(parsed, dict):
+#         raise ClassificationError("Expected a JSON object")
+     
+#     if "intent" not in parsed or "confidence" not in parsed:
+#         raise ClassificationError("Missing required keys in JSON")
+    
+#     intent = parsed["intent"]
+#     if not isinstance(intent, str) or intent not in ALLOWED_INTENTS:
+#         raise ClassificationError(f"Invalid intent: {intent!r}")
+
+#     confidence = parsed["confidence"]
+#     if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
+#         raise ClassificationError(f"Invalid confidence type: {confidence!r}")
+#     if not 0 <= confidence <= 1:
+#         raise ClassificationError(f"Invalid confidence value: {confidence!r}")
+
+#     return {"intent": intent, "confidence": float(confidence)}
+
 def parse_and_validate(raw: str) -> ClassificationResult:
     try:
-        parsed = json.loads(raw)
-    except json.JSONDecodeError as e:
-        raise ClassificationError("Failed to parse JSON") from e
-    
-    if not isinstance(parsed, dict):
-        raise ClassificationError("Expected a JSON object")
-     
-    if "intent" not in parsed or "confidence" not in parsed:
-        raise ClassificationError("Missing required keys in JSON")
-    
-    intent = parsed["intent"]
-    if not isinstance(intent, str) or intent not in ALLOWED_INTENTS:
-        raise ClassificationError(f"Invalid intent: {intent!r}")
+        parsed = Classification.model_validate_json(raw)
+    except ValidationError as e:
+        first = e.errors()[0]
+        field = ".".join(str(p) for p in first["loc"]) or "output"
+        raise ClassificationError(f"Invalid model output at {field}: {first['msg']}") from e
+    return parsed.model_dump()
 
-    confidence = parsed["confidence"]
-    if isinstance(confidence, bool) or not isinstance(confidence, (int, float)):
-        raise ClassificationError(f"Invalid confidence type: {confidence!r}")
-    if not 0 <= confidence <= 1:
-        raise ClassificationError(f"Invalid confidence value: {confidence!r}")
-
-    return {"intent": intent, "confidence": float(confidence)}
+def classification_response_format() -> dict:
+    schema = Classification.model_json_schema()
+    schema["additionalProperties"] = False   # required by strict mode
+    return {
+        "type": "json_schema",
+        "json_schema": {"name": "classification", "strict": True, "schema": schema},
+    }
 
 class IntentClassifier:
     def __init__(
@@ -74,12 +98,12 @@ class IntentClassifier:
             return self.cache[message]
 
         prompt = build_prompt(message)
-        last_error: TimeoutError | None = None
+        last_error: TransientLLMError | None = None
 
         for attempt in range(self.retries):
             try:
                 raw_result = self.llm(prompt)
-            except TimeoutError as e:
+            except TransientLLMError as e:
                 last_error = e
                 if attempt < self.retries - 1:
                     delay = random.uniform(0, self.base_delay * (2 ** attempt))
@@ -88,4 +112,4 @@ class IntentClassifier:
                 result = parse_and_validate(raw_result)
                 self.cache[message] = result
                 return result
-        raise ClassificationError(f"Classification failed after {self.retries} attempts (timeouts)") from last_error
+        raise ClassificationError(f"Classification failed after {self.retries} attempts (transient errors)") from last_error

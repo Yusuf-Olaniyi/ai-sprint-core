@@ -1,6 +1,7 @@
 from unittest.mock import Mock
 import pytest
 from ai_sprint_core.classify import IntentClassifier, ClassificationError
+from ai_sprint_core.errors import TransientLLMError
 
 VALID = '{"intent": "quiz", "confidence": 0.9}'
 no_sleep = lambda s: None
@@ -13,14 +14,14 @@ def test_valid_response_returns_result():
 
 
 def test_retries_timeouts_then_succeeds():
-    llm = Mock(side_effect=[TimeoutError(), TimeoutError(), VALID])
+    llm = Mock(side_effect=[TransientLLMError("Timeout"), TransientLLMError("Timeout"), VALID])
     clf = IntentClassifier(llm=llm, retries=3, sleep=no_sleep)
     result = clf.classify("start quiz")
     assert result == {"intent": "quiz", "confidence": 0.9}
     assert llm.call_count == 3
 
 def test_all_timeouts_raise_classification_error():
-    llm = Mock(side_effect=[TimeoutError(), TimeoutError(), TimeoutError()])
+    llm = Mock(side_effect=[TransientLLMError("Timeout"), TransientLLMError("Timeout"), TransientLLMError("Timeout")])
     sleep = Mock()
     clf = IntentClassifier(llm=llm, retries=3, sleep=sleep)
 
@@ -28,7 +29,7 @@ def test_all_timeouts_raise_classification_error():
         clf.classify("hello")
     assert llm.call_count == 3
     assert sleep.call_count == 2
-    assert isinstance(exc_info.value.__cause__, TimeoutError)
+    assert isinstance(exc_info.value.__cause__, TransientLLMError)
     
 def test_invalid_json_not_retried():
     llm = Mock(return_value="not json")
